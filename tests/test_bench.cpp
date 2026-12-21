@@ -204,3 +204,45 @@ TEST_CASE("snapshots: round-trip WBCH, unknown version error, interval K=16") {
   }
   CHECK_THROWS_AS(wavebench::load_snapshot(bad_path), wavebench::error);
 }
+
+TEST_CASE("stress: 8 threads 512x512 2000 steps") {
+  wavebench::config cfg;
+
+  cfg.grid_w = 512;
+  cfg.grid_h = 512;
+  cfg.rho = 0.5;
+  cfg.gamma = 0.0;
+
+  cfg.boundary = wavebench::boundary_mode::reflecting;
+  cfg.decomposition = wavebench::decomposition_mode::blocks;
+
+  cfg.num_threads = 8;
+  cfg.num_regions = 16;
+  cfg.initial = init_wave;
+
+  wavebench::bench b(cfg);
+
+  b.run(2000);
+
+  REQUIRE(b.steps_done() == 2000);
+
+  const auto &field = b.field();
+
+  REQUIRE(field.size() == 512u * 512u);
+
+  bool all_finite = true;
+  double max_amplitude = 0.0;
+
+  for (double value : field) {
+    if (!std::isfinite(value)) {
+      all_finite = false;
+      break;
+    }
+
+    if (std::abs(value) > max_amplitude)
+      max_amplitude = std::abs(value);
+  }
+
+  CHECK(all_finite);
+  CHECK(max_amplitude > 0.0);
+}
