@@ -12,6 +12,7 @@ find_package(Threads REQUIRED)
 
 add_library(wavebench
     src/scheme.cpp
+    src/bench.cpp
 )
 target_include_directories(wavebench PUBLIC include)
 target_compile_options(wavebench PRIVATE -Wall -Wextra -Wpedantic)
@@ -31,6 +32,7 @@ enable_testing()
 add_executable(unit_tests
     tests/test_main.cpp
     tests/test_scheme.cpp
+    tests/test_bench.cpp
 )
 target_link_libraries(unit_tests PRIVATE wavebench)
 target_include_directories(unit_tests PRIVATE third_party/doctest)
