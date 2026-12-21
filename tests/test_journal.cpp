@@ -1,6 +1,7 @@
 #include "doctest.h"
 #include "lablog/error.hpp"
 #include "lablog/journal.hpp"
+#include "lablog/logger.hpp"
 #include <array>
 #include <random>
 
@@ -30,25 +31,33 @@ std::vector<unsigned char> read_all_bytes(const fs::path &p) {
 
 } // namespace
 
-TEST_CASE("control_seq_1 and control_seq_2 byte-exact") {
-  temp_dir dir("lablog_test_cp");
-  const fs::path jpath = dir.path / "journal.bin";
+namespace {
+const std::vector<unsigned char> expected_cp1 = {
+    0x4C, 0x41, 0x42, 0x4C, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0D, 0x00, 0x00, 0x00,
+    0x64, 0xAC, 0xFF, 0xC2, 0x01, 0x02, 0x00, 0x00, 0x00, 0x74,
+    0x31, 0x02, 0x00, 0x00, 0x00, 0x34, 0x32, 0x00, 0x00, 0x00};
+}
+
+TEST_CASE("control_seq_1") {
+  temp_dir dir("lablog_cp1");
 
   {
-    lablog::journal j(jpath);
-    j.append_record("t1", "42");
+    lablog::logger db(dir.path);
+    db.record("t1", "42");
   }
 
-  const std::vector<unsigned char> expected_cp1 = {
-      0x4C, 0x41, 0x42, 0x4C, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00,
-      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0D, 0x00, 0x00, 0x00,
-      0x64, 0xAC, 0xFF, 0xC2, 0x01, 0x02, 0x00, 0x00, 0x00, 0x74,
-      0x31, 0x02, 0x00, 0x00, 0x00, 0x34, 0x32, 0x00, 0x00, 0x00};
-  CHECK(read_all_bytes(jpath) == expected_cp1);
+  CHECK(read_all_bytes(dir.path / "journal.bin") == expected_cp1);
+}
+
+TEST_CASE("control_seq_2") {
+  temp_dir dir("lablog_cp2");
+  const auto jpath = dir.path / "journal.bin";
 
   {
-    lablog::journal j(jpath);
-    j.append_erase("t1");
+    lablog::logger db(dir.path);
+    db.record("t1", "42");
+    REQUIRE(db.erase("t1") == "42");
   }
 
   std::vector<unsigned char> expected_cp2 = expected_cp1;
@@ -57,6 +66,9 @@ TEST_CASE("control_seq_1 and control_seq_2 byte-exact") {
                                            0x00, 0x74, 0x31, 0x00};
   expected_cp2.insert(expected_cp2.end(), rec2.begin(), rec2.end());
   CHECK(read_all_bytes(jpath) == expected_cp2);
+
+  lablog::logger reopened(dir.path);
+  CHECK_FALSE(reopened.read("t1").has_value());
 }
 
 TEST_CASE("empty journal creates header and replays empty") {
