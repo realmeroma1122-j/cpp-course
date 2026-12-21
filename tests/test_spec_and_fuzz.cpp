@@ -1,0 +1,127 @@
+#include "doctest.h"
+#include "jilog/reader.hpp"
+#include "jilog/writer.hpp"
+
+#include <cstdint>
+#include <random>
+#include <string>
+#include <vector>
+
+TEST_CASE("golden set g1-g7") {
+  CHECK(jilog::to_string(jilog::parse("null")) == "null");
+  CHECK(jilog::to_string(jilog::parse("true")) == "true");
+  CHECK(jilog::to_string(jilog::parse("[]")) == "[]");
+  CHECK(jilog::to_string(jilog::parse("{}")) == "{}");
+  CHECK(jilog::to_string(jilog::parse("\"A\\n\\\\\"")) == "\"A\\n\\\\\"");
+  CHECK(jilog::to_string(jilog::parse("\"\\/\"")) == "\"/\"");
+  CHECK(jilog::to_string(jilog::parse("-12")) == "-12");
+
+  const std::string expected_g4 = "{\n"
+                                  "  \"a\": [\n"
+                                  "    1,\n"
+                                  "    2\n"
+                                  "  ],\n"
+                                  "  \"b\": null\n"
+                                  "}\n";
+  CHECK(jilog::to_string(jilog::parse("{\"a\":[1,2],\"b\":null}"),
+                         {.indent = 2}) == expected_g4);
+}
+
+TEST_CASE("number edge cases: overflow, underflow, invalid forms") {
+  CHECK_THROWS_AS((void)jilog::parse("1e400"), jilog::syntax_error);
+  auto underflow = jilog::parse("1e-400");
+  CHECK(underflow.is_number());
+  CHECK(underflow.as_number() == 0.0);
+
+  for (const std::string &bad :
+       {"01", "1.", ".5", "1e", "+1", "NaN", "Infinity", "-"}) {
+    CHECK_THROWS_AS((void)jilog::parse(bad), jilog::syntax_error);
+  }
+}
+
+TEST_CASE("invalid syntax and trailing garbage with positions") {
+  for (const std::string &bad :
+       {"", "{", "[1,", "{\"a\" 1}", "[1,]", "{\"a\":1,}", "{\"a\"}",
+        "{\"a\"::1}", "{a:1}", "true false", "NULL", "True"}) {
+    CHECK_THROWS_AS((void)jilog::parse(bad), jilog::syntax_error);
+  }
+}
+
+TEST_CASE("escapes, surrogates, and UTF-8 validation") {
+  CHECK_THROWS_AS((void)jilog::parse("\"\\uD83D\""), jilog::syntax_error);
+  CHECK_THROWS_AS((void)jilog::parse("\"\\uDE00\\uD83D\""),
+                  jilog::syntax_error);
+  CHECK_THROWS_AS((void)jilog::parse("\"\\u12\""), jilog::syntax_error);
+  CHECK_THROWS_AS((void)jilog::parse("\"\\x41\""), jilog::syntax_error);
+
+  // Обрезанный UTF-8 внутри строки и не-ASCII вне строки
+  CHECK_THROWS_AS((void)jilog::parse("\"\xC3\""), jilog::syntax_error);
+  CHECK_THROWS_AS((void)jilog::parse("\xC3\xA9"), jilog::syntax_error);
+
+  // Символ \u0000 и перевод строки внутри строки
+  auto with_nul = jilog::parse("\"a\\u0000b\\nc\"");
+  CHECK(with_nul.as_text().size() == 5);
+  CHECK(jilog::to_string(with_nul) == "\"a\\u0000b\\nc\"");
+}
+
+TEST_CASE("byte-exact UTF-8 and escapes") {
+  // é = C3 A9
+  const std::string in_e = std::string("\"") + "\xC3\xA9" + "\"";
+  auto node_e = jilog::parse(in_e);
+  CHECK(node_e.as_text() == std::string("\xC3\xA9"));
+  CHECK(jilog::to_string(node_e) == in_e);
+
+  // Столбец считается в кодовых позициях, не в байтах: "é" (1) + "é" (2) + x
+  // (3)
+  try {
+    (void)jilog::parse("{\"k\":\"\xC3\xA9\", \xC3");
+    FAIL("ожидалась syntax_error");
+  } catch (const jilog::syntax_error &e) {
+    CHECK(e.pos().line == 1);
+  }
+}
+
+TEST_CASE("table lookup with 100000 keys (C5)") {
+  auto tbl = jilog::node::make_table();
+  for (int i = 0; i < 100000; ++i) {
+    tbl.insert_or_assign("k" + std::to_string(i), i);
+  }
+  CHECK(tbl.size() == 100000);
+  CHECK(tbl.contains("k0"));
+  CHECK(tbl.contains("k99999"));
+  CHECK_FALSE(tbl.contains("k100000"));
+  CHECK(tbl["k54321"].as_number() == doctest::Approx(54321.0));
+}
+
+TEST_CASE("mini-fuzzer: 10000 mutations under ASan/UBSan (C9)") {
+  const std::string seed_doc =
+      "{\"sensor\":\"t-04\",\"arr\":[1,2.5e1,-0,true,false,null,\"\\u00b0C\"],"
+      "\"nested\":{\"a\":123,\"b\":\"Привіт\"}}";
+  std::mt19937 rng(42);
+  std::uniform_int_distribution<int> op_dist(0, 3);
+  std::uniform_int_distribution<int> byte_dist(0, 255);
+
+  for (int i = 0; i < 10000; ++i) {
+    std::string mut = seed_doc;
+    int op = op_dist(rng);
+    std::size_t pos = rng() % (mut.size() + 1);
+    if (op == 0 && !mut.empty()) {
+      mut.erase(pos % mut.size(), 1);
+    } else if (op == 1) {
+      mut.insert(mut.begin() + static_cast<std::ptrdiff_t>(pos),
+                 static_cast<char>(byte_dist(rng)));
+    } else if (op == 2 && !mut.empty()) {
+      std::size_t len = 1 + (rng() % 8);
+      mut.insert(pos, mut.substr(pos % mut.size(), len));
+    } else {
+      mut.resize(pos);
+    }
+
+    try {
+      auto parsed = jilog::parse(mut);
+      (void)jilog::to_string(parsed);
+    } catch (const jilog::error &) {
+      // Ожидаемое поведение на невалидных входах.
+    }
+  }
+}

@@ -161,6 +161,9 @@ void write_node(const node &n, std::ostream &out, int level, int indent) {
 
 void write(const node &value, std::ostream &out, write_options opts) {
   write_node(value, out, 0, opts.indent);
+  if (opts.indent > 0) {
+    out << '\n';
+  }
 }
 
 std::string to_string(const node &value, write_options opts) {

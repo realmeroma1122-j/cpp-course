@@ -1,7 +1,10 @@
 #include "jilog/reader.hpp"
 
+#include <cerrno>
 #include <charconv>
+#include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <istream>
 #include <iterator>
 #include <string>
@@ -72,6 +75,46 @@ private:
     return ch;
   }
 
+  void read_utf8_char(std::string &out) {
+    position start = pos_;
+    unsigned char b0 = static_cast<unsigned char>(peek());
+    if (b0 < 0x80) {
+      out.push_back(get());
+      return;
+    }
+    std::size_t len = 0;
+    std::uint32_t cp = 0;
+    if (b0 >= 0xC2 && b0 <= 0xDF) {
+      len = 2;
+      cp = b0 & 0x1F;
+    } else if (b0 >= 0xE0 && b0 <= 0xEF) {
+      len = 3;
+      cp = b0 & 0x0F;
+    } else if (b0 >= 0xF0 && b0 <= 0xF4) {
+      len = 4;
+      cp = b0 & 0x07;
+    } else {
+      throw syntax_error(start, "недопустимый байт UTF-8");
+    }
+    if (idx_ + len > input_.size()) {
+      throw syntax_error(start, "обрезанная последовательность UTF-8");
+    }
+    for (std::size_t i = 1; i < len; ++i) {
+      unsigned char bi = static_cast<unsigned char>(input_[idx_ + i]);
+      if ((bi & 0xC0) != 0x80) {
+        throw syntax_error(start, "недопустимая последовательность UTF-8");
+      }
+      cp = (cp << 6) | (bi & 0x3F);
+    }
+    if ((len == 3 && (cp < 0x800 || (cp >= 0xD800 && cp <= 0xDFFF))) ||
+        (len == 4 && (cp < 0x10000 || cp > 0x10FFFF))) {
+      throw syntax_error(start, "недопустимая последовательность UTF-8");
+    }
+    out.append(input_.data() + idx_, len);
+    idx_ += len;
+    ++pos_.column;
+  }
+
   void skip_ws_and_comments() {
     while (!eof()) {
       char ch = peek();
@@ -120,6 +163,9 @@ private:
     }
     if (ch == '-' || (ch >= '0' && ch <= '9')) {
       return node(parse_number());
+    }
+    if (static_cast<unsigned char>(ch) >= 0x80) {
+      throw syntax_error(pos_, "недопустимый не-ASCII байт вне строки");
     }
     throw syntax_error(pos_, std::string("ожидалось значение, но встречен '") +
                                  ch + "'");
@@ -232,7 +278,7 @@ private:
                                           esc + "'");
         }
       } else {
-        out.push_back(get());
+        read_utf8_char(out);
       }
     }
     throw syntax_error(start, "незакрытая строка");
@@ -282,6 +328,16 @@ private:
     const char *last = input_.data() + idx_;
     double val = 0.0;
     auto [ptr, ec] = std::from_chars(first, last, val);
+    if (ec == std::errc::result_out_of_range) {
+      std::string tmp(first, last);
+      errno = 0;
+      char *endptr = nullptr;
+      val = std::strtod(tmp.c_str(), &endptr);
+      if (std::isinf(val)) {
+        throw syntax_error(start, "число вне допустимого диапазона double");
+      }
+      return val;
+    }
     if (ec != std::errc() || ptr != last) {
       throw syntax_error(start, "число вне допустимого диапазона double");
     }
