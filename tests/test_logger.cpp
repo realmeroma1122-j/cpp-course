@@ -176,56 +176,86 @@ TEST_CASE("logger crash injection mid-write leaves consistent state (C3)") {
 }
 
 TEST_CASE("logger oracle test against std::map") {
-  temp_dir dir("lablog_logger_oracle");
-  std::map<std::string, std::string> model;
-  std::mt19937 rng(12345);
-  std::uniform_int_distribution<int> key_dist(0, 60);
-  std::uniform_int_distribution<int> op_dist(0, 2);
+  for (unsigned seed : {12345u, 42u, 2026u}) {
+    CAPTURE(seed);
+    temp_dir dir("lablog_logger_oracle");
+    std::map<std::string, std::string> model;
 
-  {
-    lablog::config cfg;
-    cfg.ram_limit = 128; // активно проверяем и вытеснение
-    lablog::logger log(dir.path, cfg);
+    // Полное сравнение состояния регистратора с моделью.
+    auto check_state = [&](lablog::logger &db) {
+      REQUIRE(db.size() == model.size());
 
-    for (int i = 0; i < 2000; ++i) {
-      std::string k = "key_" + std::to_string(key_dist(rng));
-      int op = op_dist(rng);
-      if (op == 0) {
-        std::string v = "val_" + std::to_string(i);
-        auto got = log.record(k, v);
-        auto it = model.find(k);
-        if (it == model.end()) {
-          CHECK_FALSE(got.has_value());
-          model[k] = v;
-        } else {
-          CHECK(got == it->second);
-          it->second = v;
-        }
-      } else if (op == 1) {
-        auto got = log.erase(k);
-        auto it = model.find(k);
-        if (it == model.end()) {
-          CHECK_FALSE(got.has_value());
-        } else {
-          CHECK(got == it->second);
-          model.erase(it);
-        }
-      } else {
-        auto got = log.read(k);
-        auto it = model.find(k);
-        if (it == model.end()) {
-          CHECK_FALSE(got.has_value());
-        } else {
-          CHECK(got == it->second);
-        }
+      auto it = model.begin();
+
+      for (auto [key, value] : db) {
+        REQUIRE(it != model.end());
+        REQUIRE(key == it->first);
+        REQUIRE(value == it->second);
+        ++it;
       }
-      CHECK(log.size() == model.size());
-    }
-  }
 
-  lablog::logger reopened(dir.path);
-  CHECK(reopened.size() == model.size());
-  for (const auto &[k, v] : model) {
-    CHECK(reopened.read(k) == v);
+      REQUIRE(it == model.end());
+    };
+
+    std::mt19937 rng(seed);
+    std::uniform_int_distribution<int> key_dist(0, 60);
+    std::uniform_int_distribution<int> op_dist(0, 2);
+
+    {
+      lablog::config cfg;
+      cfg.ram_limit = 128; // активно проверяем и вытеснение
+      lablog::logger log(dir.path, cfg);
+
+      for (int i = 0; i < 2000; ++i) {
+        std::string k = "key_" + std::to_string(key_dist(rng));
+        int op = op_dist(rng);
+        if (op == 0) {
+          std::string v = "val_" + std::to_string(i);
+          auto got = log.record(k, v);
+          auto it = model.find(k);
+          if (it == model.end()) {
+            CHECK_FALSE(got.has_value());
+            model[k] = v;
+          } else {
+            CHECK(got == it->second);
+            it->second = v;
+          }
+        } else if (op == 1) {
+          auto got = log.erase(k);
+          auto it = model.find(k);
+          if (it == model.end()) {
+            CHECK_FALSE(got.has_value());
+          } else {
+            CHECK(got == it->second);
+            model.erase(it);
+          }
+        } else {
+          auto got = log.read(k);
+          auto it = model.find(k);
+          if (it == model.end()) {
+            CHECK_FALSE(got.has_value());
+          } else {
+            CHECK(got == it->second);
+          }
+        }
+        CAPTURE(i);
+        CAPTURE(k);
+
+        auto pos = model.find(k);
+
+        if (pos == model.end())
+          REQUIRE_FALSE(log.read(k).has_value());
+        else
+          REQUIRE(log.read(k) == pos->second);
+
+        check_state(log);
+      }
+    }
+
+    lablog::logger reopened(dir.path);
+    check_state(reopened);
+
+    for (const auto &[key, value] : model)
+      CHECK(reopened.read(key) == value);
   }
 }
