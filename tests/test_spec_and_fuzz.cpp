@@ -117,12 +117,26 @@ TEST_CASE("mini-fuzzer: 10000 mutations under ASan/UBSan (C9)") {
       mut.resize(pos);
     }
 
+    CAPTURE(i);
+
+    jilog::node parsed;
+
     try {
-      auto parsed = jilog::parse(mut);
-      (void)jilog::to_string(parsed);
-    } catch (const jilog::error &) {
-      // Ожидаемое поведение на невалидных входах.
+      parsed = jilog::parse(mut);
+    } catch (const jilog::syntax_error &e) {
+      CHECK(e.pos().line >= 1);
+      CHECK(e.pos().column >= 1);
+      continue;
     }
+
+    // Инвариант повторного чтения.
+    const auto text = jilog::to_string(parsed);
+    const auto restored = jilog::parse(text);
+
+    CHECK(restored == parsed);
+
+    // Каноническая запись должна быть стабильной.
+    CHECK(jilog::to_string(restored) == text);
   }
 }
 
@@ -250,4 +264,43 @@ TEST_CASE("5.3.10: tables count toward depth") {
   CHECK_NOTHROW((void)jilog::parse(doc + "0" + end));
 
   error_at(doc + "{}" + end, 1, 321);
+}
+
+TEST_CASE("6.2: exact output bytes for 20 inputs") {
+  struct Example {
+    const char *input;
+    const char *expected;
+  };
+
+  const Example cases[] = {{R"("\u0041")", "\"A\""},
+                           {R"("\u00e9")", "\"\xC3\xA9\""},
+                           {R"("\u044F")", "\"\xD1\x8F\""},
+                           {R"("\u20AC")", "\"\xE2\x82\xAC\""},
+                           {R"("\uD83D\uDE00")", "\"\xF0\x9F\x98\x80\""},
+
+                           {R"("\u0000")", R"("\u0000")"},
+                           {R"("\u001F")", R"("\u001f")"},
+                           {R"("\u0008")", R"("\b")"},
+                           {R"("\u000C")", R"("\f")"},
+                           {R"("\u000A")", R"("\n")"},
+                           {R"("\u000D")", R"("\r")"},
+                           {R"("\u0009")", R"("\t")"},
+
+                           {R"("\u0022")", R"("\"")"},
+                           {R"("\u005C")", R"("\\")"},
+                           {R"("\/")", R"("/")"},
+
+                           {R"("\u007F")", "\"\x7F\""},
+                           {R"("\u00B0C")", "\"\xC2\xB0"
+                                            "C\""},
+
+                           {"-0.0", "-0"},
+                           {"2.50e1", "25"},
+                           {"[ 1, // x\n 2 ]", "[1,2]"}};
+
+  for (const auto &c : cases) {
+    CAPTURE(c.input);
+
+    CHECK(jilog::to_string(jilog::parse(c.input)) == c.expected);
+  }
 }
