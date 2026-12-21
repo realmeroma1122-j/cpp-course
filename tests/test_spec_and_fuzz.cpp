@@ -197,3 +197,52 @@ TEST_CASE("B2: duplicate keys") {
   error_at(R"({"a":1,"a":2,"b":3})", 1, 8);
   error_at(R"({"a":{"x":1,"x":2}})", 1, 13);
 }
+
+TEST_CASE("5.3.1 A1: equivalent numeric literals") {
+  for (auto s : {"25", "25.0", "2.5e+1"})
+    CHECK(jilog::to_string(jilog::parse(s)) == "25");
+}
+
+TEST_CASE("5.3.2 A1: signed zero") {
+  CHECK(jilog::to_string(jilog::parse("-0")) == "-0");
+  CHECK(jilog::to_string(jilog::parse("0")) == "0");
+}
+
+TEST_CASE("5.3.3: Unicode columns") { error_at(R"({"я😀":1,})", 1, 9); }
+
+TEST_CASE("5.3.4: normalize exponent and trailing zeros") {
+  CHECK(jilog::to_string(jilog::parse("1.2500e+1")) == "12.5");
+}
+
+TEST_CASE("5.3.5: insertion order") {
+  const std::string doc = R"({"z":1,"a":2})";
+
+  CHECK(jilog::to_string(jilog::parse(doc)) == doc);
+}
+
+TEST_CASE("5.3.6: slash") {
+  CHECK(jilog::to_string(jilog::parse(R"("a\/b")")) == R"("a/b")");
+}
+
+TEST_CASE("5.3.7: unpaired high surrogate") { error_at(R"("\uD83D")", 1, 2); }
+
+TEST_CASE("5.3.8: overflow starts at minus") { error_at("[ -1e400]", 1, 3); }
+
+TEST_CASE("5.3.9 C1: comments allowed but trailing comma forbidden") {
+  CHECK(jilog::to_string(jilog::parse("[1,// ok\n2]")) == "[1,2]");
+
+  error_at("[1,// ok\n]", 2, 1);
+}
+
+TEST_CASE("5.3.10: tables count toward depth") {
+  std::string doc;
+
+  for (int i = 0; i < 64; ++i)
+    doc += R"({"k":)";
+
+  const std::string end(64, '}');
+
+  CHECK_NOTHROW((void)jilog::parse(doc + "0" + end));
+
+  error_at(doc + "{}" + end, 1, 321);
+}
