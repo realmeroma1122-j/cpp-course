@@ -287,7 +287,7 @@ private:
       get();
     }
     if (eof()) {
-      throw syntax_error(start, "некорректное число");
+      throw syntax_error(pos_, "ожидался десятичный разряд числа");
     }
     if (peek() == '0') {
       get();
@@ -296,12 +296,12 @@ private:
         get();
       }
     } else {
-      throw syntax_error(start, "некорректное число");
+      throw syntax_error(pos_, "ожидался десятичный разряд числа");
     }
     if (!eof() && peek() == '.') {
       get();
       if (eof() || peek() < '0' || peek() > '9') {
-        throw syntax_error(start, "ожидалась цифра после десятичной точки");
+        throw syntax_error(pos_, "ожидался десятичный разряд числа");
       }
       while (!eof() && peek() >= '0' && peek() <= '9') {
         get();
@@ -313,7 +313,7 @@ private:
         get();
       }
       if (eof() || peek() < '0' || peek() > '9') {
-        throw syntax_error(start, "ожидалась цифра в показателе степени");
+        throw syntax_error(pos_, "ожидался десятичный разряд числа");
       }
       while (!eof() && peek() >= '0' && peek() <= '9') {
         get();
@@ -330,14 +330,16 @@ private:
       char *endptr = nullptr;
       val = std::strtod(tmp.c_str(), &endptr);
       if (std::isinf(val)) {
-        throw syntax_error(start, "число вне допустимого диапазона double");
+        throw syntax_error(start,
+                           "недопустим числовой литерал вне диапазона double");
       }
-      return val;
+      return std::abs(val) < 2.2e-308 ? std::copysign(0.0, val) : val;
     }
     if (ec != std::errc() || ptr != last) {
-      throw syntax_error(start, "число вне допустимого диапазона double");
+      throw syntax_error(start,
+                         "недопустим числовой литерал вне диапазона double");
     }
-    return val;
+    return std::abs(val) < 2.2e-308 ? std::copysign(0.0, val) : val;
   }
 
   node parse_list(std::size_t depth) {

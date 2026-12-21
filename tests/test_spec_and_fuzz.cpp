@@ -166,3 +166,34 @@ TEST_CASE("positions: missing colon and trailing comma") {
 }
 
 TEST_CASE("positions: trailing garbage") { error_at("true false", 1, 6); }
+
+TEST_CASE("positions: incomplete numbers") {
+  error_at("-", 1, 2);
+  error_at("1.", 1, 3);
+  error_at("1e", 1, 3);
+  error_at("1e+", 1, 4);
+  error_at("[1e]", 1, 4);
+}
+
+TEST_CASE("positions: invalid numbers and overflow") {
+  for (auto text : {".5", "+1", "NaN", "Infinity", "1e400"})
+    error_at(text, 1, 1);
+
+  error_at("01", 1, 2);
+}
+
+TEST_CASE("A1: underflow threshold") {
+  CHECK(jilog::parse("1e-310").as_number() == 0.0);
+  CHECK(jilog::parse("-1e-310").as_number() == 0.0);
+  CHECK(jilog::parse("2.2e-308").as_number() > 0.0);
+}
+
+TEST_CASE("positions: truncated UTF-8") {
+  error_at("\"\xC3", 1, 2);
+  error_at("\xC3", 1, 1);
+}
+
+TEST_CASE("B2: duplicate keys") {
+  error_at(R"({"a":1,"a":2,"b":3})", 1, 8);
+  error_at(R"({"a":{"x":1,"x":2}})", 1, 13);
+}
