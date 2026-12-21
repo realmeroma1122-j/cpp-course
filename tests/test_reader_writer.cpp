@@ -7,7 +7,7 @@
 #include <sstream>
 #include <string>
 
-TEST_CASE("CD-1: duplicate key error position (B = 2)") {
+TEST_CASE("control_doc_1") {
   const std::string doc =
       "{\n"
       "  \"sensor\" : \"t-04\" ,\n"
@@ -26,7 +26,7 @@ TEST_CASE("CD-1: duplicate key error position (B = 2)") {
   }
 }
 
-TEST_CASE("CD-2: line comment allowed, trailing comma forbidden (C = 1)") {
+TEST_CASE("control_doc_2") {
   const std::string doc = "[\n"
                           "  1, 2, // три\n"
                           "]\n";
@@ -37,7 +37,7 @@ TEST_CASE("CD-2: line comment allowed, trailing comma forbidden (C = 1)") {
     CHECK(e.pos().line == 3);
     CHECK(e.pos().column == 1);
     CHECK(std::string(e.what()) ==
-          "ЖИ-1: строка 3, столбец 1: ожидалось значение, но встречен ']'");
+          "ЖИ-1: строка 3, столбец 1: ожидался элемент, встречен ']'");
   }
 }
 

@@ -141,7 +141,12 @@ void error_at(const std::string &text, std::size_t line, std::size_t col) {
     auto prefix = "ЖИ-1: строка " + std::to_string(line) + ", столбец " +
                   std::to_string(col) + ": ";
 
-    CHECK(std::string(e.what()).starts_with(prefix));
+    REQUIRE(std::string(e.what()).starts_with(prefix));
+
+    const auto reason = std::string(e.what()).substr(prefix.size());
+
+    CHECK(
+        (reason.starts_with("ожидался ") || reason.starts_with("недопустим ")));
   }
 }
 

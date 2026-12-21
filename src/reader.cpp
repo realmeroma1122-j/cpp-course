@@ -39,12 +39,12 @@ public:
   node parse_document() {
     skip_ws_and_comments();
     if (eof()) {
-      throw syntax_error(pos_, "пустой документ");
+      throw syntax_error(pos_, "недопустим пустой документ");
     }
     node result = parse_value(0);
     skip_ws_and_comments();
     if (!eof()) {
-      throw syntax_error(pos_, "неожиданные символы после конца документа");
+      throw syntax_error(pos_, "недопустим символ после значения");
     }
     return result;
   }
@@ -90,21 +90,21 @@ private:
       len = 4;
       cp = b0 & 0x07;
     } else {
-      throw syntax_error(start, "недопустимый байт UTF-8");
+      throw syntax_error(start, "недопустим байт UTF-8");
     }
     if (idx_ + len > input_.size()) {
-      throw syntax_error(start, "обрезанная последовательность UTF-8");
+      throw syntax_error(start, "недопустим обрыв последовательности UTF-8");
     }
     for (std::size_t i = 1; i < len; ++i) {
       unsigned char bi = static_cast<unsigned char>(input_[idx_ + i]);
       if ((bi & 0xC0) != 0x80) {
-        throw syntax_error(start, "недопустимая последовательность UTF-8");
+        throw syntax_error(start, "недопустим код UTF-8");
       }
       cp = (cp << 6) | (bi & 0x3F);
     }
     if ((len == 3 && (cp < 0x800 || (cp >= 0xD800 && cp <= 0xDFFF))) ||
         (len == 4 && (cp < 0x10000 || cp > 0x10FFFF))) {
-      throw syntax_error(start, "недопустимая последовательность UTF-8");
+      throw syntax_error(start, "недопустим код UTF-8");
     }
     out.append(input_.data() + idx_, len);
     idx_ += len;
@@ -133,7 +133,7 @@ private:
   node parse_value(std::size_t depth) {
     skip_ws_and_comments();
     if (eof()) {
-      throw syntax_error(pos_, "ожидалось значение, но достигнут конец ввода");
+      throw syntax_error(pos_, "ожидался элемент, достигнут конец ввода");
     }
     char ch = peek();
     if (ch == '{') {
@@ -161,10 +161,10 @@ private:
       return node(parse_number());
     }
     if (static_cast<unsigned char>(ch) >= 0x80) {
-      throw syntax_error(pos_, "недопустимый не-ASCII байт вне строки");
+      throw syntax_error(pos_, "недопустим байт вне ASCII вне строки");
     }
-    throw syntax_error(pos_, std::string("ожидалось значение, но встречен '") +
-                                 ch + "'");
+    throw syntax_error(pos_,
+                       std::string("ожидался элемент, встречен '") + ch + "'");
   }
 
   void expect_literal(std::string_view lit) {
@@ -182,7 +182,7 @@ private:
     for (int i = 0; i < 4; ++i) {
       if (eof()) {
         throw syntax_error(err_pos,
-                           "незавершённая escape-последовательность \\u");
+                           "недопустим обрыв escape-последовательности \\u");
       }
       char c = get();
       val <<= 4;
@@ -193,7 +193,7 @@ private:
       } else if (c >= 'A' && c <= 'F') {
         val |= static_cast<std::uint16_t>(10 + (c - 'A'));
       } else {
-        throw syntax_error(err_pos, "некорректная hex-цифра в \\u");
+        throw syntax_error(err_pos, "ожидался шестнадцатеричный разряд в \\u");
       }
     }
     return val;
@@ -210,15 +210,15 @@ private:
         return out;
       }
       if (static_cast<unsigned char>(ch) < 0x20) {
-        throw syntax_error(pos_,
-                           "неэкранированный управляющий символ в строке");
+        throw syntax_error(
+            pos_, "недопустим неэкранированный управляющий символ в строке");
       }
       if (ch == '\\') {
         position esc_pos = pos_;
         get();
         if (eof()) {
           throw syntax_error(esc_pos,
-                             "незавершённая escape-последовательность");
+                             "недопустим обрыв escape-последовательности");
         }
         char esc = get();
         switch (esc) {
@@ -250,34 +250,34 @@ private:
           std::uint16_t code1 = parse_hex4(esc_pos);
           if (code1 >= 0xD800 && code1 <= 0xDBFF) {
             if (eof() || get() != '\\' || eof() || get() != 'u') {
-              throw syntax_error(esc_pos,
-                                 "ожидалась младшая суррогатная пара \\u");
+              throw syntax_error(esc_pos, "ожидался младший суррогат \\u");
             }
             std::uint16_t code2 = parse_hex4(esc_pos);
             if (code2 < 0xDC00 || code2 > 0xDFFF) {
               throw syntax_error(esc_pos,
-                                 "некорректная младшая суррогатная пара");
+                                 "недопустим второй код суррогатной пары");
             }
             std::uint32_t cp =
                 0x10000 + ((static_cast<std::uint32_t>(code1 - 0xD800) << 10) |
                            (code2 - 0xDC00));
             append_utf8(out, cp);
           } else if (code1 >= 0xDC00 && code1 <= 0xDFFF) {
-            throw syntax_error(esc_pos, "одиночный младший суррогат");
+            throw syntax_error(esc_pos,
+                               "недопустим одиночный младший суррогат");
           } else {
             append_utf8(out, code1);
           }
           break;
         }
         default:
-          throw syntax_error(esc_pos, std::string("недопустимый escape '\\") +
+          throw syntax_error(esc_pos, std::string("недопустим escape-код '\\") +
                                           esc + "'");
         }
       } else {
         read_utf8_char(out);
       }
     }
-    throw syntax_error(start, "незакрытая строка");
+    throw syntax_error(start, "недопустим обрыв строки");
   }
 
   double parse_number() {
@@ -344,7 +344,7 @@ private:
 
   node parse_list(std::size_t depth) {
     if (depth >= opts_.max_depth) {
-      throw syntax_error(pos_, "превышена максимальная глубина вложенности");
+      throw syntax_error(pos_, "недопустим контейнер глубже max_depth");
     }
     get(); // '['
     node::list_type items;
@@ -357,7 +357,7 @@ private:
       items.push_back(parse_value(depth + 1));
       skip_ws_and_comments();
       if (eof()) {
-        throw syntax_error(pos_, "ожидалась ',' или ']'");
+        throw syntax_error(pos_, "ожидался разделитель ',' или ']'");
       }
       char ch = peek();
       if (ch == ',') {
@@ -369,13 +369,14 @@ private:
         return node(std::move(items));
       }
       throw syntax_error(
-          pos_, std::string("ожидалась ',' или ']', встречен '") + ch + "'");
+          pos_, std::string("ожидался разделитель ',' или ']', встречен '") +
+                    ch + "'");
     }
   }
 
   node parse_table(std::size_t depth) {
     if (depth >= opts_.max_depth) {
-      throw syntax_error(pos_, "превышена максимальная глубина вложенности");
+      throw syntax_error(pos_, "недопустим контейнер глубже max_depth");
     }
     get(); // '{'
     node::table_type tbl;
@@ -398,14 +399,14 @@ private:
       }
       skip_ws_and_comments();
       if (eof() || peek() != ':') {
-        throw syntax_error(pos_, "ожидалось ':' после ключа");
+        throw syntax_error(pos_, "ожидался разделитель ':' после ключа");
       }
       get(); // ':'
       node val = parse_value(depth + 1);
       tbl.set(std::move(key), std::move(val));
       skip_ws_and_comments();
       if (eof()) {
-        throw syntax_error(pos_, "ожидалась ',' или '}'");
+        throw syntax_error(pos_, "ожидался разделитель ',' или '}'");
       }
       char ch = peek();
       if (ch == ',') {
@@ -417,7 +418,8 @@ private:
         return node(std::move(tbl));
       }
       throw syntax_error(
-          pos_, std::string("ожидалась ',' или '}', встречен '") + ch + "'");
+          pos_, std::string("ожидался разделитель ',' или '}', встречен '") +
+                    ch + "'");
     }
   }
 };
