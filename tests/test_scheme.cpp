@@ -165,7 +165,7 @@ TEST_CASE("boundary modes T=0, T=1, T=2 behave as specified") {
   }
 }
 
-TEST_CASE("symmetry and energy conservation for H=0") {
+TEST_CASE("symmetry and measured energy drift for standing wave H=0") {
   wavebench::scheme_params p;
   p.grid_w = 32;
   p.grid_h = 32;
@@ -209,4 +209,59 @@ TEST_CASE("symmetry and energy conservation for H=0") {
       CHECK(std::abs(a + c) < 1e-12);
     }
   }
+}
+
+TEST_CASE("energy conservation H=0 over 1000 steps") {
+  wavebench::scheme_params p;
+  p.grid_w = 32;
+  p.grid_h = 32;
+  p.rho = 0.2;
+  p.gamma = 0.0;
+  p.boundary = wavebench::boundary_mode::reflecting;
+
+  const double pi = std::numbers::pi;
+
+  // Дискретная частота первой собственной моды.
+  const double omega =
+      2.0 * std::asin(p.rho * std::sin(pi / (2.0 * (p.grid_w - 1))));
+
+  // Две ортогональные моды со сдвигом фаз pi/2.
+  p.initial = [=](double x, double) { return 0.1 * std::cos(pi * x); };
+
+  p.initial_prev = [=](double x, double y) {
+    return 0.1 * (std::cos(pi * x) * std::cos(omega) -
+                  std::cos(pi * y) * std::sin(omega));
+  };
+
+  std::vector<double> curr, prev;
+  wavebench::init_fields(p, curr, prev);
+  std::vector<double> next(curr.size(), 0.0);
+
+  double e0 = 0.0;
+  double max_rel_drift = 0.0;
+
+  // Измеряем E^0, ..., E^1000.
+  for (std::size_t n = 0; n <= 1000; ++n) {
+    wavebench::step_region(p, curr, prev, next, {0, 0, p.grid_w, p.grid_h});
+
+    const double energy = wavebench::compute_energy(p, prev, curr, next);
+
+    REQUIRE(std::isfinite(energy));
+
+    if (n == 0) {
+      e0 = energy;
+      REQUIRE(e0 > 0.0);
+    }
+
+    const double drift = std::abs(energy - e0) / e0;
+
+    if (drift > max_rel_drift)
+      max_rel_drift = drift;
+
+    prev.swap(curr);
+    curr.swap(next);
+  }
+
+  CAPTURE(max_rel_drift);
+  CHECK(max_rel_drift <= 1e-6);
 }
