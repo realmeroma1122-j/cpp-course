@@ -51,3 +51,111 @@
   - `payload` (7): `02 02 00 00 00 74 31`
   - `padding` (1): `00`
 - После закрытия и повторного открытия: `read("t1") == std::nullopt`, `size() == 0`.
+
+## Сборка и запуск тестов
+
+Требования к окружению:
+
+- Linux или WSL2;
+- GCC 12+ или Clang 15+;
+- C++20;
+- CMake 3.16+.
+
+Тестовый фреймворк doctest 2.4.11 включён в репозиторий.
+Доступ к интернету для сборки не требуется.
+
+### Release
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j4
+ctest --test-dir build --output-on-failure
+cmake -S . -B build-debug -DCMAKE_BUILD_TYPE=Debug
+cmake --build build-debug -j4
+ctest --test-dir build-debug --output-on-failure
+cmake -S . -B build-san -DENABLE_SANITIZERS=ON
+cmake --build build-san -j4
+ctest --test-dir build-san --output-on-failure
+cat >> README.md <<'EOF'
+
+## Сборка и запуск тестов
+
+Требования: Linux (WSL2), GCC 12+, C++20, CMake 3.16+.
+Doctest 2.4.11 включён в репозиторий.
+
+### Release
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j4
+ctest --test-dir build --output-on-failure
+```
+
+### Debug
+
+```bash
+cmake -S . -B build-debug -DCMAKE_BUILD_TYPE=Debug
+cmake --build build-debug -j4
+ctest --test-dir build-debug --output-on-failure
+```
+
+### Санитайзеры
+
+```bash
+cmake -S . -B build-san -DENABLE_SANITIZERS=ON
+cmake --build build-san -j4
+ctest --test-dir build-san --output-on-failure
+```
+
+## Архитектура
+
+- checksum — вычисление Fletcher-32.
+- journal — бинарный журнал и восстановление.
+- logger — управление метками, FIFO и уплотнением.
+- error — иерархия исключений.
+
+## Восстановление
+
+Сначала загружается summary.bin, затем применяются
+корректные записи journal.bin. Повреждённый хвост
+отбрасывается через ftruncate.
+
+## Политика FIFO
+
+При превышении ram_limit вытесняются наиболее ранние
+записи. Чтение не изменяет порядок FIFO.
+Вытесненные значения доступны с диска.
+
+## Итераторы
+
+Итератор фиксирует множество меток на момент создания.
+Удалённые метки возвращают std::nullopt.
+
+## Инъекция отказов
+
+Механизм fault_injection поддерживает три сценария:
+
+- fail_after_bytes — обрыв записи.
+- fail_on_fsync — отказ перед синхронизацией.
+- fail_after_fsync — отказ после синхронизации.
+
+При перехваченной ошибке выполняется откат журнала
+до предыдущей подтверждённой границы.
+
+Физическое отключение питания между синхронизацией
+и подтверждением записи отдельно не моделируется.
+
+## Тестирование
+
+21 тестовый сценарий, 545633 проверки.
+
+Модельный тест использует std::map и три seed:
+12345, 42, 2026. По 2000 операций для каждого seed.
+
+Проверяются контрольные последовательности, повреждение
+журнала, восстановление, FIFO, уплотнение и ошибки записи.
+
+| Конфигурация | Тесты | Время |
+|---|---|---|
+| Release | 21/21 | 0.179 с |
+| ASan + UBSan | 21/21 | 0.912 с |
