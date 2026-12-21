@@ -1,30 +1,37 @@
 cmake_minimum_required(VERSION 3.16)
-project(cpp_course LANGUAGES CXX)
+project(wavebench_project LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-option(ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+option(ENABLE_SANITIZERS "Enable ASan and UBSan" OFF)
+option(ENABLE_TSAN "Enable ThreadSanitizer" OFF)
 
-add_library(jilog
-    src/node.cpp
-    src/reader.cpp
-    src/writer.cpp
+find_package(Threads REQUIRED)
+
+add_library(wavebench
+    src/scheme.cpp
 )
-target_include_directories(jilog PUBLIC include)
-target_compile_options(jilog PRIVATE -Wall -Wextra -Wpedantic)
+target_include_directories(wavebench PUBLIC include)
+target_compile_options(wavebench PRIVATE -Wall -Wextra -Wpedantic)
+target_link_libraries(wavebench PUBLIC Threads::Threads)
 
 if(ENABLE_SANITIZERS)
-    target_compile_options(jilog PUBLIC -fsanitize=address,undefined -fno-omit-frame-pointer -g)
-    target_link_options(jilog PUBLIC -fsanitize=address,undefined)
+    target_compile_options(wavebench PUBLIC -fsanitize=address,undefined -fno-omit-frame-pointer -g)
+    target_link_options(wavebench PUBLIC -fsanitize=address,undefined)
+endif()
+
+if(ENABLE_TSAN)
+    target_compile_options(wavebench PUBLIC -fsanitize=thread -fno-omit-frame-pointer -g)
+    target_link_options(wavebench PUBLIC -fsanitize=thread)
 endif()
 
 enable_testing()
 add_executable(unit_tests
     tests/test_main.cpp
-    tests/test_node.cpp
+    tests/test_scheme.cpp
 )
-target_link_libraries(unit_tests PRIVATE jilog)
+target_link_libraries(unit_tests PRIVATE wavebench)
 target_include_directories(unit_tests PRIVATE third_party/doctest)
 add_test(NAME unit_tests COMMAND unit_tests)
