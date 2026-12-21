@@ -1,8 +1,8 @@
 #include "jilog/writer.hpp"
 
+#include <charconv>
 #include <cmath>
 #include <cstdint>
-#include <iomanip>
 #include <limits>
 #include <sstream>
 
@@ -65,15 +65,20 @@ void write_number(std::ostream &out, double value) {
     }
     return;
   }
-  // Целые по модулю < 2^53 выводятся без дробной части.
-  if (std::fabs(value) < kMaxExactInt && std::trunc(value) == value) {
-    out << static_cast<std::int64_t>(value);
-    return;
-  }
-  std::ostringstream oss;
-  oss.imbue(std::locale::classic());
-  oss << std::setprecision(std::numeric_limits<double>::max_digits10) << value;
-  out << oss.str();
+  char buf[384];
+
+  const auto [end, ec] =
+      std::to_chars(buf, buf + sizeof(buf), value, std::chars_format::fixed);
+
+  if (ec != std::errc{})
+    throw type_error("ошибка форматирования числа");
+
+  out.write(buf, end - buf);
+
+  // A = 1: числа по модулю >= 2^53
+  // записываются с дробной частью.
+  if (std::fabs(value) >= kMaxExactInt)
+    out.write(".0", 2);
 }
 
 void write_indent(std::ostream &out, int level, int indent) {

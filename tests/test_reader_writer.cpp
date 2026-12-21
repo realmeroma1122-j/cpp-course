@@ -94,3 +94,29 @@ TEST_CASE("stream parse and pretty print round-trip") {
   auto reparsed = jilog::parse(pretty);
   CHECK(orig == reparsed);
 }
+
+TEST_CASE("A1: decimal output and exact integer boundary") {
+  CHECK(jilog::to_string(jilog::parse("0.1")) == "0.1");
+
+  CHECK(jilog::to_string(jilog::parse("1e-7")) == "0.0000001");
+
+  CHECK(jilog::to_string(jilog::parse("9007199254740991")) ==
+        "9007199254740991");
+
+  CHECK(jilog::to_string(jilog::parse("9007199254740992")) ==
+        "9007199254740992.0");
+
+  CHECK(jilog::to_string(jilog::parse("-9007199254740992")) ==
+        "-9007199254740992.0");
+}
+
+TEST_CASE("pretty output: empty containers and final LF") {
+  auto n = jilog::parse(R"({"a":[],"b":{}})");
+
+  const auto copy = n;
+
+  CHECK(jilog::to_string(n, {.indent = 2}) ==
+        "{\n  \"a\": [],\n  \"b\": {}\n}\n");
+
+  CHECK(n == copy);
+}
