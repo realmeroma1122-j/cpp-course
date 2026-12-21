@@ -77,3 +77,29 @@ TEST_CASE("node move leaves source blank") {
   CHECK(dst.as_text() == "data");
   CHECK(src.is_blank());
 }
+
+TEST_CASE("node deep copy keeps nested lists independent") {
+  auto original = jilog::node::make_table();
+
+  original.insert_or_assign("items", jilog::node::make_list());
+
+  original.as_table().at("items").push_back(1);
+
+  auto copy = original;
+
+  REQUIRE(copy == original);
+
+  copy.as_table().at("items").push_back(2);
+
+  CHECK(original["items"].size() == 1);
+  CHECK(copy["items"].size() == 2);
+  CHECK_FALSE(copy == original);
+}
+
+TEST_CASE("missing key throws without inserting it") {
+  auto table = jilog::node::make_table();
+
+  CHECK_THROWS_AS(table["missing"], jilog::type_error);
+
+  CHECK(table.size() == 0);
+}
