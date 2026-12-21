@@ -1,0 +1,49 @@
+name: Wavebench CI
+
+on:
+  push:
+    branches: [task3]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Release
+            build_type: Release
+            sanitizers: "OFF"
+            tsan: "OFF"
+
+          - name: ASan-UBSan
+            build_type: RelWithDebInfo
+            sanitizers: "ON"
+            tsan: "OFF"
+
+          - name: TSAN
+            build_type: RelWithDebInfo
+            sanitizers: "OFF"
+            tsan: "ON"
+
+    name: ${{ matrix.name }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: |
+          cmake -S . -B build \
+            -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
+            -DENABLE_SANITIZERS=${{ matrix.sanitizers }} \
+            -DENABLE_TSAN=${{ matrix.tsan }}
+
+      - name: Build
+        run: cmake --build build -j4
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
