@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <semaphore>
 #include <vector>
 
 namespace wavebench {
@@ -17,6 +18,10 @@ struct fault_hook {
   std::size_t target_i = 0;
   std::size_t target_j = 0;
   bool enabled = false;
+};
+
+struct step_gate {
+  std::binary_semaphore ready{0}, resume{0};
 };
 
 struct config {
@@ -37,6 +42,7 @@ struct config {
   std::filesystem::path snapshot_dir; // если пусто — автоснимки не пишутся
 
   fault_hook fault{};
+  step_gate *test_gate = nullptr;
 };
 
 struct snapshot_data {

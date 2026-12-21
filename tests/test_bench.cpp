@@ -2,6 +2,8 @@
 #include "oracle.hpp"
 #include "wavebench/bench.hpp"
 #include "wavebench/error.hpp"
+#include <cstdio>
+#include <cstdlib>
 
 #include <chrono>
 #include <cmath>
@@ -101,23 +103,52 @@ TEST_CASE("C7: stop and resume run() matches continuous run bit-exact") {
   CHECK(reference::same_bits(split.field(), expected));
 }
 
-TEST_CASE("C5: cooperative stop() terminates within timeout") {
+TEST_CASE("C5 C6 C7: stop at a complete frame and resume") {
+  using namespace std::chrono_literals;
+
+  wavebench::step_gate gate;
   wavebench::config cfg;
-  cfg.grid_w = 128;
-  cfg.grid_h = 128;
-  cfg.rho = 0.5;
-  cfg.num_threads = 4;
-  cfg.num_regions = 4;
+
+  cfg.grid_w = cfg.grid_h = 128;
   cfg.initial = init_wave;
+  cfg.test_gate = &gate;
 
   wavebench::bench b(cfg);
-  auto fut = std::async(std::launch::async, [&]() { b.run(100000); });
-  std::this_thread::sleep_for(std::chrono::milliseconds(30));
-  b.stop();
+  temp_dir dir("wavebench_active_run");
 
-  REQUIRE(fut.wait_for(std::chrono::seconds(10)) == std::future_status::ready);
-  CHECK(b.steps_done() > 0);
-  CHECK(b.steps_done() < 100000);
+  auto fut = std::async(std::launch::async, [&] { b.run(100); });
+
+  // Ожидаем завершения первого кадра.
+  if (!gate.ready.try_acquire_for(10s)) {
+    std::fputs("Timeout waiting for first frame\n", stderr);
+    std::abort();
+  }
+
+  // C6: доступ к полю во время run запрещён.
+  CHECK_THROWS_AS(b.field(), wavebench::error);
+  CHECK_THROWS_AS(b.snapshot(dir.path / "active.bin"), wavebench::error);
+
+  // C5: кооперативная остановка.
+  b.stop();
+  gate.resume.release();
+
+  if (fut.wait_for(10s) != std::future_status::ready) {
+    std::fputs("Timeout after stop()\n", stderr);
+    std::abort();
+  }
+
+  fut.get();
+
+  REQUIRE(b.steps_done() == 1);
+
+  CHECK(reference::same_bits(b.field(), reference::run(cfg, 1)));
+
+  // C7: продолжение после фактического stop().
+  b.run(9);
+
+  CHECK(b.steps_done() == 10);
+
+  CHECK(reference::same_bits(b.field(), reference::run(cfg, 10)));
 }
 
 TEST_CASE("S=1: early stop triggers when max|u| < eps_amp") {

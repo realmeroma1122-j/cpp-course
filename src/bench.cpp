@@ -254,6 +254,10 @@ void bench::run(std::size_t max_steps) {
         ++done_in_run;
         const std::size_t current_step = start_step + done_in_run;
         steps_done_ = current_step;
+        if (cfg_.test_gate && current_step == 1) {
+          cfg_.test_gate->ready.release();
+          cfg_.test_gate->resume.acquire();
+        }
 
         // 4. Снимок кадра каждые K шагов — строго вне параллельной части шага
         // (§3.3).
