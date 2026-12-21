@@ -10,7 +10,7 @@ namespace jilog {
 
 namespace {
 
-void append_utf8(std::string& out, std::uint32_t cp) {
+void append_utf8(std::string &out, std::uint32_t cp) {
   if (cp <= 0x7F) {
     out.push_back(static_cast<char>(cp));
   } else if (cp <= 0x7FF) {
@@ -129,8 +129,7 @@ private:
     position start = pos_;
     for (char expected : lit) {
       if (eof() || peek() != expected) {
-        throw syntax_error(start,
-                           "ожидался литерал " + std::string(lit));
+        throw syntax_error(start, "ожидался литерал " + std::string(lit));
       }
       get();
     }
@@ -140,7 +139,8 @@ private:
     std::uint16_t val = 0;
     for (int i = 0; i < 4; ++i) {
       if (eof()) {
-        throw syntax_error(err_pos, "незавершённая escape-последовательность \\u");
+        throw syntax_error(err_pos,
+                           "незавершённая escape-последовательность \\u");
       }
       char c = get();
       val <<= 4;
@@ -168,13 +168,15 @@ private:
         return out;
       }
       if (static_cast<unsigned char>(ch) < 0x20) {
-        throw syntax_error(pos_, "неэкранированный управляющий символ в строке");
+        throw syntax_error(pos_,
+                           "неэкранированный управляющий символ в строке");
       }
       if (ch == '\\') {
         position esc_pos = pos_;
         get();
         if (eof()) {
-          throw syntax_error(esc_pos, "незавершённая escape-последовательность");
+          throw syntax_error(esc_pos,
+                             "незавершённая escape-последовательность");
         }
         char esc = get();
         switch (esc) {
@@ -206,11 +208,13 @@ private:
           std::uint16_t code1 = parse_hex4(esc_pos);
           if (code1 >= 0xD800 && code1 <= 0xDBFF) {
             if (eof() || get() != '\\' || eof() || get() != 'u') {
-              throw syntax_error(esc_pos, "ожидалась младшая суррогатная пара \\u");
+              throw syntax_error(esc_pos,
+                                 "ожидалась младшая суррогатная пара \\u");
             }
             std::uint16_t code2 = parse_hex4(esc_pos);
             if (code2 < 0xDC00 || code2 > 0xDFFF) {
-              throw syntax_error(esc_pos, "некорректная младшая суррогатная пара");
+              throw syntax_error(esc_pos,
+                                 "некорректная младшая суррогатная пара");
             }
             std::uint32_t cp =
                 0x10000 + ((static_cast<std::uint32_t>(code1 - 0xD800) << 10) |
@@ -224,8 +228,8 @@ private:
           break;
         }
         default:
-          throw syntax_error(esc_pos,
-                             std::string("недопустимый escape '\\") + esc + "'");
+          throw syntax_error(esc_pos, std::string("недопустимый escape '\\") +
+                                          esc + "'");
         }
       } else {
         out.push_back(get());
@@ -274,8 +278,8 @@ private:
       }
     }
 
-    const char* first = input_.data() + begin;
-    const char* last = input_.data() + idx_;
+    const char *first = input_.data() + begin;
+    const char *last = input_.data() + idx_;
     double val = 0.0;
     auto [ptr, ec] = std::from_chars(first, last, val);
     if (ec != std::errc() || ptr != last) {
@@ -310,8 +314,8 @@ private:
         get();
         return node(std::move(items));
       }
-      throw syntax_error(pos_, std::string("ожидалась ',' или ']', встречен '") +
-                                   ch + "'");
+      throw syntax_error(
+          pos_, std::string("ожидалась ',' или ']', встречен '") + ch + "'");
     }
   }
 
@@ -358,8 +362,8 @@ private:
         get();
         return node(std::move(tbl));
       }
-      throw syntax_error(pos_, std::string("ожидалась ',' или '}', встречен '") +
-                                   ch + "'");
+      throw syntax_error(
+          pos_, std::string("ожидалась ',' или '}', встречен '") + ch + "'");
     }
   }
 };
@@ -371,7 +375,7 @@ node parse(std::string_view input, parse_options opts) {
   return p.parse_document();
 }
 
-node parse(std::istream& in, parse_options opts) {
+node parse(std::istream &in, parse_options opts) {
   std::string content((std::istreambuf_iterator<char>(in)),
                       std::istreambuf_iterator<char>());
   return parse(content, opts);

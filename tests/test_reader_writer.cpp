@@ -18,7 +18,7 @@ TEST_CASE("CD-1: duplicate key error position (B = 2)") {
   try {
     (void)jilog::parse(doc);
     FAIL("ожидалось исключение syntax_error");
-  } catch (const jilog::syntax_error& e) {
+  } catch (const jilog::syntax_error &e) {
     CHECK(e.pos().line == 4);
     CHECK(e.pos().column == 35);
     CHECK(std::string(e.what()) ==
@@ -27,14 +27,13 @@ TEST_CASE("CD-1: duplicate key error position (B = 2)") {
 }
 
 TEST_CASE("CD-2: line comment allowed, trailing comma forbidden (C = 1)") {
-  const std::string doc =
-      "[\n"
-      "  1, 2, // три\n"
-      "]\n";
+  const std::string doc = "[\n"
+                          "  1, 2, // три\n"
+                          "]\n";
   try {
     (void)jilog::parse(doc);
     FAIL("ожидалось исключение syntax_error");
-  } catch (const jilog::syntax_error& e) {
+  } catch (const jilog::syntax_error &e) {
     CHECK(e.pos().line == 3);
     CHECK(e.pos().column == 1);
     CHECK(std::string(e.what()) ==
@@ -61,14 +60,17 @@ TEST_CASE("numbers A = 1: signed zero and exact integers") {
   CHECK(std::signbit(root[3].as_number()) == false);
   CHECK(jilog::to_string(root) == "[1,25,-0,0]");
 
-  CHECK_THROWS_AS(jilog::to_string(jilog::node(std::numeric_limits<double>::quiet_NaN())),
-                  jilog::type_error);
-  CHECK_THROWS_AS(jilog::to_string(jilog::node(std::numeric_limits<double>::infinity())),
-                  jilog::type_error);
+  CHECK_THROWS_AS(
+      jilog::to_string(jilog::node(std::numeric_limits<double>::quiet_NaN())),
+      jilog::type_error);
+  CHECK_THROWS_AS(
+      jilog::to_string(jilog::node(std::numeric_limits<double>::infinity())),
+      jilog::type_error);
 }
 
 TEST_CASE("strings D = 0: UTF-8 output as-is and unicode escapes") {
-  auto root = jilog::parse("{\"city\":\"Питер\",\"deg\":\"\\u00b0C\",\"emoji\":\"\\uD83D\\uDE00\"}");
+  auto root = jilog::parse(
+      "{\"city\":\"Питер\",\"deg\":\"\\u00b0C\",\"emoji\":\"\\uD83D\\uDE00\"}");
   CHECK(root["city"].as_text() == "Питер");
   CHECK(root["deg"].as_text() == "°C");
   CHECK(jilog::to_string(root).find("Питер") != std::string::npos);

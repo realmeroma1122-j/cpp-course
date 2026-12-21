@@ -12,7 +12,7 @@ namespace {
 
 constexpr double kMaxExactInt = 9007199254740992.0; // 2^53
 
-void write_escaped_string(std::ostream& out, const std::string& s) {
+void write_escaped_string(std::ostream &out, const std::string &s) {
   out << '"';
   for (unsigned char ch : s) {
     switch (ch) {
@@ -51,9 +51,10 @@ void write_escaped_string(std::ostream& out, const std::string& s) {
   out << '"';
 }
 
-void write_number(std::ostream& out, double value) {
+void write_number(std::ostream &out, double value) {
   if (!std::isfinite(value)) {
-    throw type_error("недопустимое не-конечное число (NaN/Inf) при записи ЖИ-1");
+    throw type_error(
+        "недопустимое не-конечное число (NaN/Inf) при записи ЖИ-1");
   }
   // A = 1: -0 выводится как "-0".
   if (value == 0.0) {
@@ -75,13 +76,13 @@ void write_number(std::ostream& out, double value) {
   out << oss.str();
 }
 
-void write_indent(std::ostream& out, int level, int indent) {
+void write_indent(std::ostream &out, int level, int indent) {
   for (int i = 0; i < level * indent; ++i) {
     out << ' ';
   }
 }
 
-void write_node(const node& n, std::ostream& out, int level, int indent) {
+void write_node(const node &n, std::ostream &out, int level, int indent) {
   switch (n.get_kind()) {
   case node::kind::blank:
     out << "null";
@@ -96,7 +97,7 @@ void write_node(const node& n, std::ostream& out, int level, int indent) {
     write_escaped_string(out, n.as_text());
     break;
   case node::kind::list: {
-    const auto& items = n.as_list();
+    const auto &items = n.as_list();
     if (items.empty()) {
       out << "[]";
       break;
@@ -124,7 +125,7 @@ void write_node(const node& n, std::ostream& out, int level, int indent) {
     break;
   }
   case node::kind::table: {
-    const auto& tbl = n.as_table();
+    const auto &tbl = n.as_table();
     if (tbl.empty()) {
       out << "{}";
       break;
@@ -158,17 +159,17 @@ void write_node(const node& n, std::ostream& out, int level, int indent) {
 
 } // namespace
 
-void write(const node& value, std::ostream& out, write_options opts) {
+void write(const node &value, std::ostream &out, write_options opts) {
   write_node(value, out, 0, opts.indent);
 }
 
-std::string to_string(const node& value, write_options opts) {
+std::string to_string(const node &value, write_options opts) {
   std::ostringstream oss;
   write(value, oss, opts);
   return oss.str();
 }
 
-std::ostream& operator<<(std::ostream& os, const node& n) {
+std::ostream &operator<<(std::ostream &os, const node &n) {
   write(n, os, {});
   return os;
 }

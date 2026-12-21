@@ -13,6 +13,6 @@ struct parse_options {
 };
 
 node parse(std::string_view input, parse_options opts = {});
-node parse(std::istream& in, parse_options opts = {});
+node parse(std::istream &in, parse_options opts = {});
 
 } // namespace jilog
