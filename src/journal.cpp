@@ -1,4 +1,5 @@
 #include "lablog/journal.hpp"
+#include <limits>
 
 #include "lablog/checksum.hpp"
 #include "lablog/error.hpp"
@@ -156,9 +157,13 @@ void validate_header(std::span<const std::byte> header) {
 
 std::vector<std::byte> encode_record_payload(std::string_view key,
                                              std::string_view value) {
-  std::vector<std::byte> payload;
+  constexpr auto limit = std::numeric_limits<std::uint32_t>::max();
+
+  if (key.size() > limit - 9 || value.size() > limit - 9 - key.size())
+    throw lablog::error("Превышен размер payload для u32");
+
+  std::vector<std::byte> payload{static_cast<std::byte>(kOpRecord)};
   payload.reserve(1 + 4 + key.size() + 4 + value.size());
-  payload.push_back(static_cast<std::byte>(kOpRecord));
   append_u32_le(payload, static_cast<std::uint32_t>(key.size()));
   const auto key_bytes = std::as_bytes(std::span{key.data(), key.size()});
   payload.insert(payload.end(), key_bytes.begin(), key_bytes.end());
@@ -169,9 +174,13 @@ std::vector<std::byte> encode_record_payload(std::string_view key,
 }
 
 std::vector<std::byte> encode_erase_payload(std::string_view key) {
-  std::vector<std::byte> payload;
+  constexpr auto limit = std::numeric_limits<std::uint32_t>::max();
+
+  if (key.size() > limit - 5)
+    throw lablog::error("Превышен размер payload для u32");
+
+  std::vector<std::byte> payload{static_cast<std::byte>(kOpErase)};
   payload.reserve(1 + 4 + key.size());
-  payload.push_back(static_cast<std::byte>(kOpErase));
   append_u32_le(payload, static_cast<std::uint32_t>(key.size()));
   const auto key_bytes = std::as_bytes(std::span{key.data(), key.size()});
   payload.insert(payload.end(), key_bytes.begin(), key_bytes.end());
