@@ -228,59 +228,56 @@ void bench::run(std::size_t max_steps) {
   const std::size_t start_step = steps_done_;
   std::string snapshot_err_msg;
 
-  // Барьер между шагами (C2, C3): completion-функция выполняется ровно одним
-  // потоком, когда все рабочие потоки закончили текущий шаг.
-  std::barrier sync_point(
-      static_cast<std::ptrdiff_t>(n_threads), [&]() noexcept {
-        // 1. Проверяем, не было ли численной аварии (NaN/Inf).
-        if (has_numerics_err.load(std::memory_order_acquire)) {
-          abort_flag.store(true, std::memory_order_release);
-          return;
-        }
+  std::barrier sync_point(static_cast<std::ptrdiff_t>(n_threads));
+  auto finish_step = [&]() {
+    // 1. Проверяем, не было ли численной аварии (NaN/Inf).
+    if (has_numerics_err.load(std::memory_order_acquire)) {
+      abort_flag.store(true, std::memory_order_release);
+      return;
+    }
 
-        // 2. Вычисляем энергию (если нужно) и максимум амплитуды.
-        double max_amp = 0.0;
-        for (double m : local_max) {
-          if (m > max_amp) {
-            max_amp = m;
-          }
-        }
-        last_max_amp_ = max_amp;
-        last_energy_ = compute_energy(params_, prev_, curr_, next_);
+    // 2. Вычисляем энергию (если нужно) и максимум амплитуды.
+    double max_amp = 0.0;
+    for (double m : local_max) {
+      if (m > max_amp) {
+        max_amp = m;
+      }
+    }
+    last_max_amp_ = max_amp;
+    last_energy_ = compute_energy(params_, prev_, curr_, next_);
 
-        // 3. Ротация слоёв: теперь curr_ содержит новый завершённый шаг.
-        prev_.swap(curr_);
-        curr_.swap(next_);
-        ++done_in_run;
-        const std::size_t current_step = start_step + done_in_run;
-        steps_done_ = current_step;
-        if (cfg_.test_gate && current_step == 1) {
-          cfg_.test_gate->ready.release();
-          cfg_.test_gate->resume.acquire();
-        }
+    // 3. Ротация слоёв: теперь curr_ содержит новый завершённый шаг.
+    prev_.swap(curr_);
+    curr_.swap(next_);
+    ++done_in_run;
+    const std::size_t current_step = start_step + done_in_run;
+    steps_done_ = current_step;
+    if (cfg_.test_gate && current_step == 1) {
+      cfg_.test_gate->ready.release();
+      cfg_.test_gate->resume.acquire();
+    }
 
-        // 4. Снимок кадра каждые K шагов — строго вне параллельной части шага
-        // (§3.3).
-        if (cfg_.snapshot_interval > 0 && !cfg_.snapshot_dir.empty() &&
-            (current_step % cfg_.snapshot_interval == 0)) {
-          try {
-            write_snapshot_file(cfg_.snapshot_dir /
-                                    frame_filename(current_step),
-                                curr_, current_step);
-          } catch (const std::exception &ex) {
-            snapshot_err_msg = ex.what();
-            abort_flag.store(true, std::memory_order_release);
-            return;
-          }
-        }
+    // 4. Снимок кадра каждые K шагов — строго вне параллельной части шага
+    // (§3.3).
+    if (cfg_.snapshot_interval > 0 && !cfg_.snapshot_dir.empty() &&
+        (current_step % cfg_.snapshot_interval == 0)) {
+      try {
+        write_snapshot_file(cfg_.snapshot_dir / frame_filename(current_step),
+                            curr_, current_step);
+      } catch (const std::exception &ex) {
+        snapshot_err_msg = ex.what();
+        abort_flag.store(true, std::memory_order_release);
+        return;
+      }
+    }
 
-        // 5. Критерии останова: кнопка stop(), порог S=1 или лимит шагов.
-        if (done_in_run >= max_steps ||
-            stop_requested_.load(std::memory_order_acquire) ||
-            (cfg_.eps_amp.has_value() && max_amp < *cfg_.eps_amp)) {
-          abort_flag.store(true, std::memory_order_release);
-        }
-      });
+    // 5. Критерии останова: кнопка stop(), порог S=1 или лимит шагов.
+    if (done_in_run >= max_steps ||
+        stop_requested_.load(std::memory_order_acquire) ||
+        (cfg_.eps_amp.has_value() && max_amp < *cfg_.eps_amp)) {
+      abort_flag.store(true, std::memory_order_release);
+    }
+  };
 
   auto worker = [&](std::size_t tid) {
     std::size_t local_step = 0;
@@ -327,6 +324,13 @@ void bench::run(std::size_t max_steps) {
 
       local_max[tid] = my_max;
       // Барьер: гарантирует завершение записи next_ всеми потоками до ротации.
+      sync_point.arrive_and_wait();
+      // Только вызывающий run() поток завершает шаг.
+      if (tid == 0) {
+        finish_step();
+      }
+
+      // Новый шаг разрешён после ротации и записи кадра.
       sync_point.arrive_and_wait();
     }
   };

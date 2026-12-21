@@ -192,6 +192,7 @@ TEST_CASE("C4: NaN injection throws numerics_error without deadlock") {
     fut.get();
     FAIL("ожидалось исключение numerics_error");
   } catch (const wavebench::numerics_error &ex) {
+    CHECK(ex.region_id() == 3);
     CHECK(ex.step() == 7);
     CHECK(ex.i() == 20);
     CHECK(ex.j() == 18);
@@ -223,7 +224,7 @@ TEST_CASE("snapshots: round-trip WBCH, unknown version error, interval K=16") {
   CHECK(loaded.width == 20);
   CHECK(loaded.height == 15);
   CHECK(loaded.step == 33);
-  CHECK(loaded.field == b.field());
+  CHECK(reference::same_bits(loaded.field, b.field()));
 
   // Неизвестная версия WBCH -> error
   const fs::path bad_path = dir.path / "bad.bin";
