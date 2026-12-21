@@ -275,12 +275,26 @@ std::size_t journal::append_framed(std::span<const std::byte> framed,
                    errno);
   }
 
-  write_all(fd_.get(), framed, fault);
+  try {
+    write_all(fd_.get(), framed, fault);
 
-  if (fault && fault->fail_on_fsync) {
-    throw io_error("инъецированный сбой fsync", EIO);
+    if (fault && fault->fail_on_fsync)
+      throw io_error("сбой до fsync", EIO);
+
+    sync_file();
+
+    if (fault && fault->fail_after_fsync)
+      throw io_error("сбой после fsync до подтверждения", EIO);
+
+  } catch (const io_error &) {
+    // Откат к последней подтверждённой границе.
+    if (::ftruncate(fd_.get(), static_cast<off_t>(offset)) != 0)
+      throw io_error("ошибка отката журнала", errno);
+
+    sync_file();
+    throw;
   }
-  sync_file(); // F = 0: fsync после каждой записи
+
   size_ += framed.size();
   return offset;
 }

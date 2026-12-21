@@ -27,6 +27,7 @@ struct journal_record {
 struct fault_injection {
   std::optional<std::size_t> fail_after_bytes;
   bool fail_on_fsync = false;
+  bool fail_after_fsync = false;
 };
 
 // Кодирование/декодирование заголовка и записей (общие утилиты для журнала и

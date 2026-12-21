@@ -259,3 +259,46 @@ TEST_CASE("logger oracle test against std::map") {
       CHECK(reopened.read(key) == value);
   }
 }
+
+TEST_CASE("C3: unconfirmed overwrite is rolled back") {
+  temp_dir dir("lablog_unconfirmed");
+  lablog::fault_injection fault;
+
+  SUBCASE("half record") {
+    auto payload = lablog::encode_record_payload("k", "new");
+
+    fault.fail_after_bytes = lablog::frame_record(payload).size() / 2;
+  }
+
+  SUBCASE("before fsync") { fault.fail_on_fsync = true; }
+
+  SUBCASE("after fsync") { fault.fail_after_fsync = true; }
+
+  // Создаём подтверждённую запись.
+  {
+    lablog::logger db(dir.path);
+    db.record("k", "old");
+  }
+
+  // Имитируем отказ при перезаписи.
+  {
+    lablog::config cfg;
+    cfg.fault = &fault;
+
+    lablog::logger db(dir.path, cfg);
+
+    const auto len = db.journal_size();
+
+    REQUIRE_THROWS_AS(db.record("k", "new"), lablog::io_error);
+
+    CHECK(db.read("k") == "old");
+
+    CHECK(fs::file_size(dir.path / "journal.bin") == len);
+  }
+
+  // Проверяем восстановление после переоткрытия.
+  lablog::logger restored(dir.path);
+
+  CHECK(restored.size() == 1);
+  CHECK(restored.read("k") == "old");
+}
