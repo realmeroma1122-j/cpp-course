@@ -60,13 +60,9 @@ private:
 
   char get() noexcept {
     char ch = input_[idx_++];
-    if (ch == '\r') {
-      if (idx_ < input_.size() && input_[idx_] == '\n') {
-        ++idx_;
-      }
-      ++pos_.line;
-      pos_.column = 1;
-    } else if (ch == '\n') {
+    if (ch == '\r')
+      return ch;
+    if (ch == '\n') {
       ++pos_.line;
       pos_.column = 1;
     } else if ((static_cast<unsigned char>(ch) & 0xC0) != 0x80) {

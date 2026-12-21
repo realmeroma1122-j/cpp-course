@@ -125,3 +125,44 @@ TEST_CASE("mini-fuzzer: 10000 mutations under ASan/UBSan (C9)") {
     }
   }
 }
+
+namespace {
+
+void error_at(const std::string &text, std::size_t line, std::size_t col) {
+  CAPTURE(text);
+
+  try {
+    (void)jilog::parse(text);
+    FAIL("expected syntax_error");
+  } catch (const jilog::syntax_error &e) {
+    CHECK(e.pos().line == line);
+    CHECK(e.pos().column == col);
+
+    auto prefix = "ЖИ-1: строка " + std::to_string(line) + ", столбец " +
+                  std::to_string(col) + ": ";
+
+    CHECK(std::string(e.what()).starts_with(prefix));
+  }
+}
+
+} // namespace
+
+TEST_CASE("positions: CR LF tab and Unicode") {
+  error_at("[1,\r]", 1, 4);
+  error_at("[1,\r\n\t]", 2, 2);
+  error_at("[\"я😀\",]", 1, 7);
+}
+
+TEST_CASE("positions: incomplete input") {
+  error_at("", 1, 1);
+  error_at("{", 1, 2);
+  error_at("[1,", 1, 4);
+}
+
+TEST_CASE("positions: missing colon and trailing comma") {
+  error_at(R"({"a" 1})", 1, 6);
+  error_at("[1,]", 1, 4);
+  error_at(R"({"a":1,})", 1, 8);
+}
+
+TEST_CASE("positions: trailing garbage") { error_at("true false", 1, 6); }
