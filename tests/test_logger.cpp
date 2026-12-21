@@ -1,6 +1,7 @@
 #include "doctest.h"
 #include "lablog/error.hpp"
 #include "lablog/logger.hpp"
+#include <fstream>
 
 #include <filesystem>
 #include <map>
@@ -301,4 +302,53 @@ TEST_CASE("C3: unconfirmed overwrite is rolled back") {
 
   CHECK(restored.size() == 1);
   CHECK(restored.read("k") == "old");
+}
+
+TEST_CASE("FIFO: reading the oldest key does not refresh its position") {
+  temp_dir dir("lablog_fifo_order");
+
+  lablog::config cfg;
+  cfg.ram_limit = 7;
+
+  lablog::logger db(dir.path, cfg);
+
+  db.record("z", "111"); // 4 байта
+  db.record("a", "22");  // 3 байта
+
+  REQUIRE(db.ram_bytes_used() == 7);
+
+  // Чтение не изменяет порядок FIFO.
+  REQUIRE(db.read("z") == "111");
+
+  // Вытесняется z: 7 + 2 - 4 = 5.
+  db.record("m", "3");
+
+  CHECK(db.ram_entries() == 2);
+  CHECK(db.ram_bytes_used() == 5);
+
+  // Вытесненная запись доступна с диска.
+  CHECK(db.read("z") == "111");
+
+  // Следующей вытесняется a: 5 + 4 - 3 = 6.
+  db.record("b", "444");
+
+  CHECK(db.ram_entries() == 2);
+  CHECK(db.ram_bytes_used() == 6);
+
+  CHECK(db.size() == 4);
+  CHECK(db.read("a") == "22");
+}
+
+TEST_CASE("io_error when a regular file blocks the logger directory") {
+  temp_dir dir("lablog_io_error");
+
+  const auto file = dir.path / "blocker";
+
+  {
+    std::ofstream out(file);
+    REQUIRE(out.is_open());
+  }
+
+  // Обычный файл нельзя использовать как каталог.
+  CHECK_THROWS_AS((void)lablog::logger(file / "data"), lablog::io_error);
 }
