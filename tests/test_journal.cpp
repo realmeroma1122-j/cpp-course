@@ -1,6 +1,8 @@
 #include "doctest.h"
 #include "lablog/error.hpp"
 #include "lablog/journal.hpp"
+#include <array>
+#include <random>
 
 #include <cstddef>
 #include <filesystem>
@@ -145,4 +147,98 @@ TEST_CASE("error hierarchy inherits lablog::error") {
   CHECK(dynamic_cast<const lablog::error *>(&ce) != nullptr);
   CHECK(dynamic_cast<const lablog::corrupt_error *>(&uv) != nullptr);
   CHECK(dynamic_cast<const lablog::error *>(&uv) != nullptr);
+}
+
+TEST_CASE("random garbage journal: 100 seeds of 100 bytes") {
+  temp_dir dir("lablog_random_garbage");
+  const auto path = dir.path / "journal.bin";
+
+  for (unsigned seed = 0; seed < 100; ++seed) {
+    CAPTURE(seed);
+
+    std::mt19937 rng(seed);
+    std::uniform_int_distribution<int> byte_dist(0, 255);
+
+    std::array<unsigned char, 100> garbage{};
+
+    for (auto &byte : garbage) {
+      byte = static_cast<unsigned char>(byte_dist(rng));
+    }
+
+    {
+      std::ofstream out(path, std::ios::binary | std::ios::trunc);
+
+      REQUIRE(out.is_open());
+
+      out.write(reinterpret_cast<const char *>(garbage.data()), garbage.size());
+
+      out.close();
+      REQUIRE(out.good());
+    }
+
+    REQUIRE(fs::file_size(path) == 100);
+
+    try {
+      lablog::journal journal(path);
+      const auto records = journal.replay();
+
+      CHECK(journal.size() >= lablog::kHeaderSize);
+      CHECK(journal.size() <= 100);
+      CHECK(records.size() <= 100 / 8);
+
+    } catch (const lablog::corrupt_error &) {
+      // Допустимое поведение согласно §6.1.13.
+      CHECK(true);
+    }
+  }
+}
+
+TEST_CASE("valid journal prefix survives random garbage tail") {
+  temp_dir dir("lablog_random_tail");
+  const auto path = dir.path / "journal.bin";
+
+  for (unsigned seed = 0; seed < 100; ++seed) {
+    CAPTURE(seed);
+
+    fs::remove(path);
+
+    std::size_t valid_size = 0;
+
+    {
+      lablog::journal journal(path);
+      journal.append_record("sensor", "42");
+      valid_size = journal.size();
+    }
+
+    std::mt19937 rng(seed);
+
+    {
+      std::ofstream out(path, std::ios::binary | std::ios::app);
+
+      REQUIRE(out.is_open());
+
+      for (int i = 0; i < 100; ++i) {
+        out.put(static_cast<char>(rng() & 0xFF));
+      }
+
+      out.close();
+      REQUIRE(out.good());
+    }
+
+    REQUIRE(fs::file_size(path) == valid_size + 100);
+
+    {
+      lablog::journal recovered(path);
+      const auto records = recovered.replay();
+
+      REQUIRE(records.size() == 1);
+      CHECK(recovered.size() == valid_size);
+      CHECK(fs::file_size(path) == valid_size);
+    }
+
+    {
+      lablog::journal reopened(path);
+      CHECK(reopened.replay().size() == 1);
+    }
+  }
 }
