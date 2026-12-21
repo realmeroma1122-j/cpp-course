@@ -1,4 +1,5 @@
 #include "doctest.h"
+#include "oracle.hpp"
 #include "wavebench/bench.hpp"
 #include "wavebench/error.hpp"
 
@@ -28,42 +29,19 @@ double init_wave(double x, double y) {
   return 0.1 * std::sin(std::numbers::pi * x) * std::sin(std::numbers::pi * y);
 }
 
-std::vector<double> serial_oracle(const wavebench::config &cfg,
-                                  std::size_t steps) {
-  wavebench::scheme_params p;
-  p.grid_w = cfg.grid_w;
-  p.grid_h = cfg.grid_h;
-  p.rho = cfg.rho;
-  p.gamma = cfg.gamma;
-  p.boundary = cfg.boundary;
-  p.initial = cfg.initial;
-  p.initial_prev = cfg.initial_prev;
-
-  std::vector<double> curr, prev;
-  wavebench::init_fields(p, curr, prev);
-  std::vector<double> next(curr.size(), 0.0);
-
-  for (std::size_t s = 0; s < steps; ++s) {
-    wavebench::step_region(p, curr, prev, next, {0, 0, p.grid_w, p.grid_h});
-    prev.swap(curr);
-    curr.swap(next);
-  }
-  return curr;
-}
-
 } // namespace
 
 TEST_CASE("multithreaded bench matches serial oracle bit-exact (W=1,2,4,8)") {
   wavebench::config base;
-  base.grid_w = 64;
-  base.grid_h = 48;
+  base.grid_w = 256;
+  base.grid_h = 256;
   base.rho = 0.5;
   base.gamma = 0.0;
   base.boundary = wavebench::boundary_mode::reflecting;
   base.decomposition = wavebench::decomposition_mode::blocks;
   base.initial = init_wave;
 
-  const auto expected = serial_oracle(base, 100);
+  const auto expected = reference::run(base, 200);
 
   for (std::size_t threads :
        {std::size_t{1}, std::size_t{2}, std::size_t{4}, std::size_t{8}}) {
@@ -71,9 +49,9 @@ TEST_CASE("multithreaded bench matches serial oracle bit-exact (W=1,2,4,8)") {
     cfg.num_threads = threads;
     cfg.num_regions = 4;
     wavebench::bench b(cfg);
-    b.run(100);
-    CHECK(b.steps_done() == 100);
-    CHECK(b.field() == expected);
+    b.run(200);
+    CHECK(b.steps_done() == 200);
+    CHECK(reference::same_bits(b.field(), expected));
   }
 }
 
@@ -118,7 +96,9 @@ TEST_CASE("C7: stop and resume run() matches continuous run bit-exact") {
   CHECK(split.steps_done() == 25);
   split.run(35);
   CHECK(split.steps_done() == 60);
-  CHECK(split.field() == continuous.field());
+  const auto expected = reference::run(cfg, 60);
+  CHECK(reference::same_bits(continuous.field(), expected));
+  CHECK(reference::same_bits(split.field(), expected));
 }
 
 TEST_CASE("C5: cooperative stop() terminates within timeout") {

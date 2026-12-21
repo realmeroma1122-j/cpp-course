@@ -1,4 +1,5 @@
 #include "doctest.h"
+#include "oracle.hpp"
 #include "wavebench/error.hpp"
 #include "wavebench/scheme.hpp"
 
@@ -8,9 +9,8 @@
 
 namespace {
 
-// Эталонная тест-локальная серийная реализация схемы (§5.2 oracle).
-std::vector<double> oracle_run(const wavebench::scheme_params &p,
-                               std::size_t steps) {
+std::vector<double> run_library(const wavebench::scheme_params &p,
+                                std::size_t steps) {
   std::vector<double> curr, prev;
   wavebench::init_fields(p, curr, prev);
   std::vector<double> next(curr.size(), 0.0);
@@ -97,7 +97,7 @@ TEST_CASE("block decomposition matches single-region oracle bit-exact") {
   p.boundary = wavebench::boundary_mode::reflecting;
   p.initial = kp_init;
 
-  const auto expected = oracle_run(p, 50);
+  const auto expected = reference::run(p, 50);
 
   std::vector<double> curr, prev;
   wavebench::init_fields(p, curr, prev);
@@ -112,7 +112,7 @@ TEST_CASE("block decomposition matches single-region oracle bit-exact") {
     prev.swap(curr);
     curr.swap(next);
   }
-  CHECK(curr == expected);
+  CHECK(reference::same_bits(curr, expected));
 }
 
 TEST_CASE("boundary modes T=0, T=1, T=2 behave as specified") {
@@ -126,7 +126,7 @@ TEST_CASE("boundary modes T=0, T=1, T=2 behave as specified") {
     p.initial = [](double x, double y) {
       return std::sin(std::numbers::pi * x) * std::sin(std::numbers::pi * y);
     };
-    const auto u = oracle_run(p, 10);
+    const auto u = run_library(p, 10);
     for (std::size_t i = 0; i < p.grid_w; ++i) {
       CHECK(u[i] == 0.0);
       CHECK(u[(p.grid_h - 1) * p.grid_w + i] == 0.0);
@@ -145,7 +145,7 @@ TEST_CASE("boundary modes T=0, T=1, T=2 behave as specified") {
     p.rho = 0.5;
     p.boundary = wavebench::boundary_mode::reflecting;
     p.initial = kp_init;
-    const auto u = oracle_run(p, 3);
+    const auto u = run_library(p, 3);
     CHECK(u[4 * p.grid_w] > 0.0);
   }
 
@@ -160,7 +160,7 @@ TEST_CASE("boundary modes T=0, T=1, T=2 behave as specified") {
     p.initial = [](double x, double y) {
       return (x == 0.0 && std::abs(y - 4.0 / 9.0) < 1e-6) ? 1.0 : 0.0;
     };
-    const auto u = oracle_run(p, 1);
+    const auto u = run_library(p, 1);
     CHECK(u[4 * p.grid_w + (p.grid_w - 1)] > 0.0);
   }
 }
